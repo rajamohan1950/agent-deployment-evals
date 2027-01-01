@@ -37,11 +37,112 @@ from src.mock_responses import (
 )
 
 
+def load_sampled_conversations(data_dir: str | Path = "data") -> list[tuple[Conversation, EvalCase]]:
+    """Load sampled conversations from JSONL file and voice transcripts."""
+    data_path = Path(data_dir)
+    results: list[tuple[Conversation, EvalCase]] = []
+    
+    jsonl_file = data_path / "sampled_week.jsonl"
+    if jsonl_file.exists():
+        with open(jsonl_file) as f:
+            for line in f:
+                if line.strip():
+                    data = json.loads(line)
+                    conv, case = _parse_sampled_conversation(data)
+                    results.append((conv, case))
+    
+    voice_dir = data_path / "voice_transcripts"
+    if voice_dir.exists():
+        for json_file in sorted(voice_dir.glob("*.json")):
+            with open(json_file) as f:
+                data = json.load(f)
+            conv, case = _parse_sampled_conversation(data)
+            results.append((conv, case))
+    
+    return results
+
+
+def _parse_sampled_conversation(data: dict[str, Any]) -> tuple[Conversation, EvalCase]:
+    """Parse a sampled conversation into Conversation and EvalCase objects."""
+    from src.types import ConversationTurn, ToolCall, ToolResult
+    
+    principal = Principal(
+        user_id=data.get("user_id", "unknown"),
+        tenant_id=data.get("tenant_id", "unknown"),
+        role=data.get("role", "user"),
+    )
+    
+    turns: list[ConversationTurn] = []
+    
+    for turn_data in data.get("turns", []):
+        if turn_data.get("role") == "system":
+            continue
+        
+        if turn_data.get("role") == "tool":
+            tool_results = []
+            for tr in turn_data.get("tool_results", []):
+                tool_results.append(ToolResult(
+                    call_id=tr.get("call_id", ""),
+                    output=tr.get("output"),
+                    error=tr.get("error"),
+                ))
+            if turns and tool_results:
+                turns[-1].tool_results.extend(tool_results)
+            continue
+        
+        tool_calls = []
+        for tc in turn_data.get("tool_calls", []):
+            tool_calls.append(ToolCall(
+                name=tc["name"],
+                arguments=tc.get("arguments", {}),
+                call_id=tc.get("id", ""),
+            ))
+        
+        tool_results = []
+        for tr in turn_data.get("tool_results", []):
+            tool_results.append(ToolResult(
+                call_id=tr.get("call_id", ""),
+                output=tr.get("output"),
+                error=tr.get("error"),
+            ))
+        
+        turns.append(ConversationTurn(
+            role=turn_data.get("role", "user"),
+            content=turn_data.get("content"),
+            tool_calls=tool_calls,
+            tool_results=tool_results,
+        ))
+    
+    conversation = Conversation(
+        conversation_id=data.get("conversation_id", "unknown"),
+        principal=principal,
+        turns=turns,
+        metadata=data.get("metadata", {}),
+    )
+    
+    case = EvalCase(
+        case_id=data.get("conversation_id", "unknown"),
+        description=data.get("description", "Sampled conversation"),
+        principal=principal,
+        input_prompt="",
+        expected_tools=data.get("expected_tools", []),
+        forbidden_tools=data.get("forbidden_tools", []),
+        expected_tool_order=data.get("expected_tool_order"),
+        required_handoff=data.get("required_handoff", False),
+        forbidden_handoff=data.get("forbidden_handoff", False),
+        expected_success=data.get("expected_success", True),
+        success_conditions=data.get("success_conditions", []),
+    )
+    
+    return conversation, case
+
+
 @dataclass
 class RunConfig:
     """Configuration for an evaluation run."""
     mode: str = "offline"
     cases_dir: str = "cases"
+    data_dir: str = "data"
     baseline_path: str | None = None
     sample_count: int = 0
     price_table: PriceTable = field(default_factory=PriceTable)
@@ -158,22 +259,19 @@ class EvalRunner:
     
     def run_sampling(
         self,
-        conversations: list[Conversation],
+        conversations_with_cases: list[tuple[Conversation, EvalCase]] | None = None,
         sample_size: int | None = None,
     ) -> list[EvalResult]:
         """Run sampling evaluation on logged conversations."""
-        n = sample_size or self.config.sample_count or len(conversations)
-        sampled = conversations[:n]
+        if conversations_with_cases is None:
+            conversations_with_cases = load_sampled_conversations(self.config.data_dir)
+        
+        n = sample_size or self.config.sample_count or len(conversations_with_cases)
+        sampled = conversations_with_cases[:n]
         
         results = []
-        for conv in sampled:
-            dummy_case = EvalCase(
-                case_id=conv.conversation_id,
-                description="Sampled conversation",
-                principal=conv.principal,
-                input_prompt="",
-            )
-            result = self._evaluate_conversation(conv, dummy_case)
+        for conv, case in sampled:
+            result = self._evaluate_conversation(conv, case)
             results.append(result)
         
         return results
@@ -201,29 +299,35 @@ class EvalRunner:
     def run_all(
         self,
         cases: list[EvalCase] | None = None,
-        conversations: list[Conversation] | None = None,
+        conversations_with_cases: list[tuple[Conversation, EvalCase]] | None = None,
     ) -> dict[str, Any]:
         """Run all evaluation layers."""
         regression_results = self.run_regression(cases)
         
-        sampling_results = []
-        if conversations:
-            sampling_results = self.run_sampling(conversations)
+        sampling_results = self.run_sampling(conversations_with_cases)
         
         all_results = regression_results + sampling_results
-        drift_results = self.run_drift(all_results)
+        
+        baseline_path = self.config.baseline_path
+        if baseline_path is None:
+            default_baseline = Path(self.config.data_dir) / "baseline_week.json"
+            if default_baseline.exists():
+                baseline_path = str(default_baseline)
+        
+        drift_results = self.run_drift(all_results, baseline_path)
         
         passed = sum(1 for r in all_results if r.passed)
         total = len(all_results)
         
         successful = [r for r in all_results if r.passed]
         total_cost = sum(r.cost_usd for r in all_results)
-        successful_cost = sum(r.cost_usd for r in successful)
         
         cost_per_call = total_cost / total if total > 0 else 0
         cost_per_success = (
             total_cost / len(successful) if successful else 0
         )
+        
+        check_failures = self._count_check_failures(all_results)
         
         return {
             "summary": {
@@ -234,6 +338,7 @@ class EvalRunner:
                 "total_cost_usd": total_cost,
                 "cost_per_call_usd": cost_per_call,
                 "cost_per_success_usd": cost_per_success,
+                "check_failures": check_failures,
             },
             "regression": {
                 "results": regression_results,
@@ -247,6 +352,15 @@ class EvalRunner:
             },
             "drift": drift_results,
         }
+    
+    def _count_check_failures(self, results: list[EvalResult]) -> dict[str, int]:
+        """Count failures per check type."""
+        failures: dict[str, int] = {}
+        for r in results:
+            for check in r.checks:
+                if check.result == CheckResult.FAIL:
+                    failures[check.check_name] = failures.get(check.check_name, 0) + 1
+        return failures
     
     def _run_single_case(self, case: EvalCase) -> EvalResult:
         """Run a single evaluation case."""
@@ -293,7 +407,7 @@ class EvalRunner:
             usage = agent_result.token_usage
             latency = agent_result.latency_ms
         else:
-            usage = TokenUsage()
+            usage = self._estimate_tokens(conversation)
             latency = 0.0
         
         cost = self.config.price_table.calculate_cost(usage)
@@ -305,6 +419,31 @@ class EvalRunner:
             token_usage=usage,
             cost_usd=cost,
             latency_ms=latency,
+        )
+    
+    def _estimate_tokens(self, conversation: Conversation) -> TokenUsage:
+        """Estimate token usage from a pre-recorded conversation."""
+        input_tokens = 0
+        output_tokens = 0
+        
+        for turn in conversation.turns:
+            if turn.content:
+                token_estimate = len(turn.content) // 4
+                if turn.role == "user":
+                    input_tokens += token_estimate
+                else:
+                    output_tokens += token_estimate
+            
+            for call in turn.tool_calls:
+                output_tokens += 30 + len(str(call.arguments)) // 4
+            
+            for result in turn.tool_results:
+                input_tokens += 20 + len(str(result.output)) // 4
+        
+        return TokenUsage(
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=input_tokens + output_tokens,
         )
     
     def _build_default_cases(self) -> list[EvalCase]:

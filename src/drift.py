@@ -295,19 +295,36 @@ class DriftDetector:
         eval_results: list[Any],
     ) -> BaselineWeek:
         """Build a baseline from evaluation results."""
-        latencies = [r.latency_ms for r in eval_results]
         costs = [r.cost_usd for r in eval_results]
         
         passed = sum(1 for r in eval_results if r.passed)
         total = len(eval_results)
         
+        pass_rates = {
+            "overall_pass_rate": (passed, total),
+        }
+        
+        check_names = set()
+        for r in eval_results:
+            for check in r.checks:
+                check_names.add(check.check_name)
+        
+        for check_name in check_names:
+            check_passed = 0
+            check_total = 0
+            for r in eval_results:
+                for check in r.checks:
+                    if check.check_name == check_name:
+                        check_total += 1
+                        if check.result.value != "fail":
+                            check_passed += 1
+            if check_total > 0:
+                pass_rates[f"{check_name}_pass_rate"] = (check_passed, check_total)
+        
         return BaselineWeek(
             period_label=period_label,
             metrics={
-                "latency_ms": MetricSummary.from_values("latency_ms", latencies),
                 "cost_usd": MetricSummary.from_values("cost_usd", costs),
             },
-            pass_rates={
-                "overall_pass_rate": (passed, total),
-            },
+            pass_rates=pass_rates,
         )

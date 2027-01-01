@@ -41,9 +41,11 @@ htmlcov/
 .tox/
 .nox/
 
-# Reports (keep sample_report.md)
-reports/*.json
+# Reports (keep sample_report files)
+reports/report.md
+reports/report.json
 !reports/sample_report.md
+!reports/sample_report.json
 
 # OS
 .DS_Store

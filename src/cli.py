@@ -82,6 +82,16 @@ def main() -> int:
         default=0.01,
         help="Price per 1K output tokens in USD (default: 0.01)",
     )
+    parser.add_argument(
+        "--data-dir",
+        default="data",
+        help="Directory containing sampled conversations and baseline (default: data)",
+    )
+    parser.add_argument(
+        "--report-name",
+        default="sample_report",
+        help="Base name for output report files (default: sample_report)",
+    )
     
     args = parser.parse_args()
     
@@ -92,6 +102,7 @@ def main() -> int:
     config = RunConfig(
         mode=mode,
         cases_dir=args.cases_dir,
+        data_dir=args.data_dir,
         baseline_path=args.baseline,
         price_table=PriceTable(
             input_token_price_per_1k=args.price_input,
@@ -149,7 +160,7 @@ def main() -> int:
         print(generate_json_report(report_data))
     else:
         output_dir = Path(args.output_dir)
-        md_path, json_path = save_reports(report_data, output_dir)
+        md_path, json_path = save_reports(report_data, output_dir, base_name=args.report_name)
         
         print(generate_markdown_report(report_data))
         
@@ -159,7 +170,8 @@ def main() -> int:
             print(f"  JSON: {json_path}")
     
     if args.gate:
-        return check_gate(results)
+        regression_results = report_data.get("regression", {}).get("results", results)
+        return check_gate(regression_results)
     
     return 0
 
