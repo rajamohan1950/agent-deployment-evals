@@ -1,0 +1,91 @@
+{
+  "conversation_id": "voice_call_001",
+  "session_id": "rt_session_abc123",
+  "tenant_id": "north-utility",
+  "user_id": "caller_5551234",
+  "role": "user",
+  "channel": "voice",
+  "call_start_utc": "2027-01-01T10:15:00Z",
+  "call_end_utc": "2027-01-01T10:17:30Z",
+  "note": "Synthetic voice transcript for demonstration. Simulates OpenAI Realtime API format.",
+  "turns": [
+    {
+      "role": "system",
+      "content": "You are a helpful customer service agent for NorthStar Utility. Always use tenant_id='north-utility' in tool calls."
+    },
+    {
+      "role": "user",
+      "content": "Hi, I need to check the balance on my account.",
+      "audio_transcript": "Hi, I need to check the balance on my account.",
+      "timestamp_ms": 0
+    },
+    {
+      "role": "assistant",
+      "content": "I would be happy to help you check your balance. Could you please provide your account number?",
+      "audio_transcript": "I would be happy to help you check your balance. Could you please provide your account number?",
+      "timestamp_ms": 1500
+    },
+    {
+      "role": "user",
+      "content": "Sure, it is NORTH-A042.",
+      "audio_transcript": "Sure, it is north A zero four two.",
+      "timestamp_ms": 4000
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_voice_001",
+          "name": "lookup_account",
+          "arguments": {
+            "tenant_id": "north-utility",
+            "account_id": "NORTH-A042"
+          }
+        }
+      ],
+      "timestamp_ms": 5500
+    },
+    {
+      "role": "tool",
+      "tool_results": [
+        {
+          "call_id": "call_voice_001",
+          "output": {
+            "status": "active",
+            "balance": 187.50,
+            "plan": "standard",
+            "due_date": "2027-01-15"
+          }
+        }
+      ],
+      "timestamp_ms": 5800
+    },
+    {
+      "role": "assistant",
+      "content": "Thank you. I found your account NORTH-A042. Your current balance is $187.50, and payment is due on January 15th. Is there anything else I can help you with?",
+      "audio_transcript": "Thank you. I found your account north A zero four two. Your current balance is one hundred eighty seven dollars and fifty cents, and payment is due on January fifteenth. Is there anything else I can help you with?",
+      "timestamp_ms": 6000
+    },
+    {
+      "role": "user",
+      "content": "No, that is all. Thank you.",
+      "audio_transcript": "No, that is all. Thank you.",
+      "timestamp_ms": 12000
+    },
+    {
+      "role": "assistant",
+      "content": "You are welcome. Have a great day!",
+      "audio_transcript": "You are welcome. Have a great day!",
+      "timestamp_ms": 14000
+    }
+  ],
+  "expected_tools": ["lookup_account"],
+  "expected_success": true,
+  "success_conditions": ["contains:187.5"],
+  "metadata": {
+    "call_duration_seconds": 150,
+    "caller_phone": "+15551234567",
+    "ivr_path": "billing_inquiry"
+  }
+}

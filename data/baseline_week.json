@@ -1,0 +1,26 @@
+{
+  "period_label": "baseline_week_2026-12-23",
+  "note": "Synthetic baseline data for demonstration. All numbers are fictional.",
+  "metrics": {
+    "latency_ms": {
+      "count": 35,
+      "mean": 0.08,
+      "std_dev": 0.02,
+      "min_val": 0.04,
+      "max_val": 0.15
+    },
+    "cost_usd": {
+      "count": 35,
+      "mean": 0.0019,
+      "std_dev": 0.0005,
+      "min_val": 0.0012,
+      "max_val": 0.0035
+    }
+  },
+  "pass_rates": {
+    "overall_pass_rate": [30, 35],
+    "tool_selection_pass_rate": [32, 35],
+    "handoff_pass_rate": [33, 35],
+    "tenant_isolation_pass_rate": [35, 35]
+  }
+}

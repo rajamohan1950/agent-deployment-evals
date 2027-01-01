@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-deployment-evals"
+version = "0.1.0"
+description = "Open-source eval harness for customer-facing voice and messaging agents built on the OpenAI API. Checks the path an agent took, not just the final answer."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+authors = [{ name = "Rajamohan Jabbala" }]
+dependencies = ["pyyaml>=6.0"]
+
+[project.optional-dependencies]
+live = ["openai>=1.0.0"]
+dev = ["pytest>=8.0.0"]
+
+[project.scripts]
+agent-evals = "src.cli:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
